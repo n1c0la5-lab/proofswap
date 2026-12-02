@@ -1,0 +1,24 @@
+[package]
+name = "proofswap_backend"
+version = "0.1.0"
+description = "ProofSwap canister (milestone M2a: outcall layer only, local replica)"
+edition.workspace = true
+# ic-cdk 0.20 needs Rust 1.88.
+rust-version = "1.88"
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+candid = "0.10"
+ic-cdk = "0.20"
+ic-cdk-management-canister = "0.3"
+proofswap-outcall = { path = "../../crates/proofswap-outcall" }
+proofswap-xmr-verify = { path = "../../crates/proofswap-xmr-verify" }
+serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+candid_parser = "0.4"

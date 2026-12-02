@@ -1,0 +1,16 @@
+# icp-cli project file (icp >= 1.2). The recipe version is pinned on purpose:
+# icp rejects unpinned recipes.
+canisters:
+  - name: proofswap_backend
+    recipe:
+      type: "@dfinity/rust@v3.3.0"
+      configuration:
+        package: proofswap_backend
+        candid: canisters/backend/proofswap_backend.did
+
+# Local network only (milestone M2a). Port 8020; any free port works.
+networks:
+  - name: local
+    mode: managed
+    gateway:
+      port: 8020

@@ -1,0 +1,104 @@
+// ProofSwap backend, milestone M2a: outcall layer only (local replica).
+// No orderbook, no escrow, no submit_proof yet (milestone M3).
+
+type InitArgs = record {
+  // Base URLs of the k Monero stagenet nodes, e.g. "https://node.example:38089".
+  nodes : vec text;
+  // t of k; default 2. Must be a strict majority (2t > k).
+  threshold : opt nat8;
+  // Per outcall; default 604096 (a 150 kB tx blob, see the crate docs).
+  max_response_bytes : opt nat64;
+};
+
+type Config = record {
+  nodes : vec text;
+  threshold : nat8;
+  max_response_bytes : nat64;
+};
+
+type http_header = record { name : text; value : text };
+type http_request_result = record {
+  status : nat;
+  headers : vec http_header;
+  body : blob;
+};
+type transform_args = record {
+  response : http_request_result;
+  context : blob;
+};
+
+// What one node said, after the transform.
+type NodeOutcome = variant {
+  Mined : record { height : nat64; blob_bytes : nat64 };
+  InPool;
+  NotFound;
+  NoFullBlob : record { height : nat64 };
+  NodeError : text;
+  OutcallFailed : text;
+};
+type NodeReport = record { node : text; outcome : NodeOutcome };
+type FetchReport = record {
+  per_node : vec NodeReport;
+  agreed : variant { Ok : NodeOutcome; Err : text };
+};
+
+// SPEC §8 ProofError, plus TxNotMined, RpcUnavailable (SPEC v0.6) and BadInput.
+type ProofError = variant {
+  TxNotFound;
+  TxNotMined;
+  TxidMismatch;
+  InvalidProof;
+  WrongMessage;
+  InsufficientAmount : record { got : nat64; need : nat64 };
+  UnlockTimeSet;
+  TooOld;
+  TxidReused;
+  UnsupportedTx;
+  RpcDisagreement;
+  RpcUnavailable;
+  BadInput : text;
+};
+
+type DebugCheckArgs = record {
+  txid : text;
+  payee_address : text;
+  // DEBUG: in the protocol the canister builds this message itself (SPEC §6.1).
+  message : text;
+  proof : text;
+  min_amount : nat64;
+};
+type CheckedPayment = record { height : nat64; received : nat64 };
+type DebugCheckResult = record {
+  result : variant { Ok : CheckedPayment; Err : ProofError };
+  detail : text;
+  per_node : vec NodeReport;
+};
+type TransformMeasurement = record { output : blob; instructions : nat64 };
+type OutcallUsage = record {
+  request_bytes : nat64;
+  raw_response_bytes : nat64;
+  transformed_response_bytes : nat64;
+  roundtrip_ms : nat64;
+  transform_instructions : nat64;
+  max_response_bytes : nat64;
+};
+type OutcallCost = record { subnet_nodes : nat32; v2_cycles : nat; v1_cycles : nat };
+
+service : (InitArgs) -> {
+  config : () -> (Config) query;
+
+  // Internal: the HTTPS outcall transform. Called by the system on each replica.
+  transform_tx : (transform_args) -> (http_request_result) query;
+
+  // ---- DEBUG / TEST ONLY (M2a). Not part of the protocol. ----
+  // Controllers only: fetch one txid from all k nodes, show each answer and the
+  // t-of-k result.
+  debug_fetch_tx : (text) -> (FetchReport);
+  // Controllers only: outcalls + transform + agreement + txid check + OutProof
+  // check (R1, R2, R3, R6) for one claim. No order, no R4/R5.
+  debug_check_payment : (DebugCheckArgs) -> (DebugCheckResult);
+  // Run the transform on given data and count its instructions.
+  debug_transform : (nat16, blob, blob) -> (TransformMeasurement) query;
+  // What the system charges for one outcall with this usage on this subnet.
+  debug_outcall_cost : (OutcallUsage) -> (OutcallCost) query;
+}
