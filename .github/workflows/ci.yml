@@ -25,10 +25,14 @@ jobs:
       - name: clippy
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: clippy (wasm32)
-        run: cargo clippy --target wasm32-unknown-unknown -p proofswap-xmr-verify --locked -- -D warnings
+        run: cargo clippy --target wasm32-unknown-unknown -p proofswap-xmr-verify -p proofswap-outcall -p proofswap_backend --locked -- -D warnings
       - name: test
         run: cargo test --locked
       - name: build wasm32-unknown-unknown
-        run: cargo build --target wasm32-unknown-unknown -p proofswap-xmr-verify --release --locked
+        run: cargo build --target wasm32-unknown-unknown -p proofswap-xmr-verify -p proofswap_backend --release --locked
+      - name: sabotage probes (outcall layer)
+        run: scripts/sabotage-m2a.sh
       - name: script syntax
-        run: python3 -m py_compile scripts/gen-test-vectors.py
+        run: |
+          python3 -m py_compile scripts/gen-test-vectors.py scripts/record-node-responses.py scripts/survey-stagenet-nodes.py
+          bash -n scripts/e2e-local.sh scripts/sabotage-m2a.sh
