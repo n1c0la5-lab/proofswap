@@ -9,7 +9,7 @@ ck-side locks tokens → xmr-side pays XMR → submits OutProof → canister ver
                                          └─ no valid proof before deadline → refund + bond slashed
 ```
 
-> **Status: specification stage; verifier crate in progress.** [`crates/proofswap-xmr-verify`](./crates/proofswap-xmr-verify) agrees with Monero's own `check_tx_proof` on all 11 stagenet test vectors in [`test-vectors/`](./test-vectors) (three real payments to a primary address, a subaddress and both at once, one coinbase tx, and negative cases). One required negative case, `unlock_time != 0`, could not be generated: `monero-wallet-rpc` v0.18.5.4 refuses such transfers, so rule R3 is covered by synthetic tests only. There is no canister yet. Everything else below describes the design in [`SPEC.md`](./SPEC.md), not a working system.
+> **Status: verifier crate and outcall layer, local only.** [`crates/proofswap-xmr-verify`](./crates/proofswap-xmr-verify) agrees with Monero's own `check_tx_proof` on all 11 stagenet test vectors in [`test-vectors/`](./test-vectors) (three real payments to a primary address, a subaddress and both at once, one coinbase tx, and negative cases). One required negative case, `unlock_time != 0`, could not be generated: `monero-wallet-rpc` v0.18.5.4 refuses such transfers, so rule R3 is covered by synthetic tests only. [`canisters/backend`](./canisters/backend) is a canister skeleton with the outcall layer only: it fetches a transaction from k Monero stagenet nodes with HTTPS outcalls, reduces each answer with a transform, requires t-of-k agreement, recomputes the txid and runs the verifier. It has been run on a local replica only, never on the IC mainnet. There is no orderbook and no escrow yet. Everything else below describes the design in [`SPEC.md`](./SPEC.md), not a working system.
 >
 > ⚠️ **Research prototype.** Monero stagenet and ICP test tokens only. Not a service. Not audited. Don't put real funds anywhere near it.
 
@@ -39,20 +39,36 @@ Criticism of this, or of anything else in the spec, is welcome: open an issue.
 ## Layout
 
 ```
-crates/proofswap-xmr-verify/   # OutProof V2 + output scanning, no_std, builds for wasm32 (in progress)
+crates/proofswap-xmr-verify/   # OutProof V2 + output scanning, no_std, builds for wasm32
+crates/proofswap-outcall/      # request, transform, t-of-k agreement (no IC dependency)
+canisters/backend/             # canister skeleton: outcalls + debug methods (local only);
+                               #   planned: orderbook, ICRC escrow, timers
 scripts/gen-test-vectors.py    # stagenet vector generator via monero-wallet-rpc
-test-vectors/                  # stagenet vectors with Monero's verdicts
-canisters/backend/             # planned: orderbook, ICRC escrow, outcalls, timers
+scripts/record-node-responses.py  # records raw get_transactions responses from nodes
+scripts/survey-stagenet-nodes.py  # HTTPS / IPv6 / pruning survey of public stagenet nodes
+scripts/e2e-local.sh           # end-to-end run on a local icp network
+scripts/sabotage-m2a.sh        # re-introduces defects; the tests must turn red
+test-vectors/                  # stagenet vectors with Monero's verdicts, recorded node responses
 site/                          # planned: static showcase / frontend
 ```
 
-Build and test (Rust 1.85+):
+Build and test (Rust 1.85+ for the crates, 1.88+ for the canister):
 
 ```
 cargo test
 cargo clippy --all-targets -- -D warnings
-cargo build --target wasm32-unknown-unknown -p proofswap-xmr-verify
+cargo build --target wasm32-unknown-unknown -p proofswap-xmr-verify -p proofswap_backend
+scripts/sabotage-m2a.sh
 ```
+
+Local replica ([icp-cli](https://github.com/dfinity/icp-cli) 1.2+, network on port 8020 per `icp.yaml`):
+
+```
+icp network start -d
+scripts/e2e-local.sh <node-url> <node-url> <node-url>
+```
+
+The local network also accepts plain `http://` and `127.0.0.1`, so an own stagenet node works there. The IC mainnet accepts only HTTPS with a publicly valid certificate.
 
 ## License
 

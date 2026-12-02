@@ -1,6 +1,6 @@
 # ProofSwap — Technical Specification
 
-**Status:** Draft v0.5 · Research prototype
+**Status:** Draft v0.6 · Research prototype
 **Networks:** Monero **stagenet** · ICP mainnet canisters using **test tokens only** (ckTESTBTC, ckSepoliaUSDC)
 **Out of scope:** Monero mainnet, real-value tokens, any hosted service
 
@@ -125,9 +125,27 @@ The canister makes HTTPS outcalls to **k independent Monero stagenet nodes** (de
 
 - `POST /get_transactions` with `{"txs_hashes":[txid],"decode_as_json":false}`
 
-A **transform function** reduces each response to the canonical tuple `(as_hex, block_height, in_pool)` and drops volatile fields (`credits`, `top_hash`, `untrusted`, `status` strings and so on). Every ICP replica must receive byte-identical bodies after the transform.
+Every replica of the subnet sends the request itself and runs the canister's **transform function** on what it receives. The outcall only succeeds if at least 2/3 of the replicas produce **byte-identical** transformed responses; otherwise it fails. The transform therefore reduces each response to one canonical observation:
 
-The canister **recomputes the txid from `as_hex`** and rejects any blob that does not hash to the claimed txid. So a node can withhold or delay data, but it cannot alter a transaction. It can, however, report a transaction blob that was never valid or never mined: the hash check binds the blob to the txid, not to the chain. Inclusion is only as good as the node agreement (§7, §10).
+| Observation | When |
+|---|---|
+| `Mined(block_height, blob)` | `in_pool` false, `block_height` > 0, full blob in `as_hex` |
+| `InPool` | `in_pool` true. Height and blob are dropped |
+| `NotFound` | the txid is listed in `missed_tx` |
+| `NoFullBlob(block_height)` | mined, but `as_hex` is empty and only `pruned_as_hex` is given |
+| node error | HTTP status ≠ 200, `status` ≠ `"OK"`, malformed JSON, another txid. Counts as no answer |
+
+Everything else is dropped: HTTP headers, `credits`, `top_hash`, `untrusted`, `confirmations` (it grows with the chain tip), `block_timestamp`, `double_spend_seen`, `output_indices`, `prunable_hash`, `received_timestamp`, `relayed`, `as_json`, and `txs_as_hex` (a deprecated second copy of the blob). The output is built from parsed values in a fixed byte layout, so key order and whitespace do not matter.
+
+**Only mined transactions are accepted.** The fields that survive the transform are fixed once a transaction is mined (blob, height) or while it sits in the pool (`InPool` carries nothing else). Two cases can still make the replicas see different states for one outcall: the transaction is mined between their requests, or a reorg moves it. Then their transformed bytes differ, that outcall fails, and the node counts as not answering. A pool answer and a mined answer are never mixed. `InPool` is answered with `TxNotMined` ("try again later"), which also matches R4: a payment needs a height.
+
+**Agreement:** an observation is accepted if at least t of the k nodes returned exactly the same transformed bytes. `2t > k` is required, so two different observations can never both reach t. Node errors and failed outcalls do not count as answers. Too few answers give `RpcUnavailable`; answers without a t-majority give `RpcDisagreement`. Both are retryable.
+
+**Coinbase and pruned nodes.** A node returns `pruned_as_hex` instead of `as_hex` when it has no prunable data for the transaction: always for a coinbase transaction (it has none), and on a pruned node for most transactions older than its unpruned tail. Without the full blob the txid cannot be recomputed, so `NoFullBlob` is rejected as `UnsupportedTx`. Coinbase outputs are not a supported payment anyway (R6). The k nodes should be unpruned nodes (Q6).
+
+**Response size:** the response holds the blob twice as hex (`as_hex` and `txs_as_hex`), about 4 bytes per blob byte plus roughly 600 bytes. A 2-output payment gives a 1.5 kB blob and a 6.7 kB response. `max_response_bytes` defaults to 604,096, enough for a 150 kB blob; a larger transaction fails the outcall.
+
+The canister **recomputes the txid from the blob** and rejects any blob that does not hash to the claimed txid. So a node can withhold or delay data, but it cannot alter a transaction. It can, however, report a transaction blob that was never valid or never mined: the hash check binds the blob to the txid, not to the chain. Inclusion is only as good as the node agreement (§7, §10).
 
 ### 6.3 Proof verification (OutProof V2)
 
@@ -204,6 +222,8 @@ type ProofError = variant {
   BadState; NotXmrSide; DeadlinePassed; TxNotFound; TxidMismatch;
   InvalidProof; WrongMessage; InsufficientAmount : record { got : nat64; need : nat64 };
   UnlockTimeSet; TooOld; TxidReused; UnsupportedTx; RpcDisagreement;
+  TxNotMined;       // t nodes see the tx in the pool: retry later (§6.2)
+  RpcUnavailable;   // fewer than t nodes answered: retry later (§6.2)
 };
 
 service : {
@@ -229,7 +249,10 @@ service : {
                            ckTESTBTC / ckSepoliaUSDC   k × Monero stagenet nodes
 ```
 
-**Crates:** `ic-cdk`, `ic-cdk-timers`, `icrc-ledger-types`, `candid`, `curve25519-dalek`, `sha3` (Keccak), `monero` (monero-rs) for transaction and address parsing. Proof verification lives in its own `no_std`-friendly crate, `proofswap-xmr-verify`, so it can be tested and audited separately.
+**Crates in this repository:**
+- `proofswap-xmr-verify`: proof verification, `no_std`, so it can be tested and audited separately. Parses transactions and addresses itself; its only dependencies are `curve25519-dalek` and `sha3` (Keccak). `monero` (monero-rs) was considered and dropped because it is not `no_std`.
+- `proofswap-outcall`: request, transform and t-of-k agreement as plain functions without IC dependencies, so they are tested on recorded node responses. Depends on `serde_json`.
+- `canisters/backend` (`proofswap_backend`): the IC glue, with `ic-cdk`, `ic-cdk-management-canister` (HTTPS outcalls) and `candid`. Later milestones add `ic-cdk-timers`, `icrc-ledger-types` and `ic-stable-structures`.
 
 **Storage:** `ic-stable-structures`, with orders in a `StableBTreeMap<u64, Order>` and used txids in a `StableBTreeSet`. Upgrades must not lose state.
 
@@ -244,6 +267,7 @@ service : {
 | Reusing an older payment to the same address | R4 (`lock_height`) | none |
 | ck-side refuses to pay | Not possible: ck funds are locked before XMR moves | none |
 | Taker locks an order and never pays (griefing) | Bond is slashed to the counterparty | maker's capital is idle until the deadline |
+| Replicas see different node states (tx mined, or reorged, between their requests) | The transform keeps only fields that are fixed once mined; the outcall fails instead of mixing states (§6.2) | liveness only: the check must be retried |
 | Dishonest or colluding Monero RPC nodes | t-of-k agreement; the tx blob is bound to its txid | a colluding majority could fake inclusion, confirmations or block existence (no in-canister PoW, CLSAG or key-image check). Node independence is hard to verify: several public nodes can belong to one operator |
 | Chain reorg | N_conf ≥ 10; reorg detection drops the order back to `Locked` | deep reorgs beyond N_conf |
 | ICP subnet compromise | Out of scope; inherited from ICP | ck escrow is only as safe as the subnet |
@@ -273,8 +297,9 @@ Any mainnet use would need an independent audit, a blackholed or DAO-controlled 
 
 | M | Deliverable | Done when |
 |---|---|---|
-| M1 | `proofswap-xmr-verify` crate | all stagenet test vectors pass, including the negative ones |
-| M2 | Outcall layer and transform | deterministic responses on a local replica plus mainnet canister against stagenet |
+| M1 | `proofswap-xmr-verify` crate | all stagenet test vectors pass, including the negative ones. Done 2026-12-02, with one limit: there is no stagenet vector for R3 (`unlock_time ≠ 0`), because `monero-wallet-rpc` v0.18.5.4 refuses to create such a transfer. R3 is covered by synthetic tests only |
+| M2a | Outcall layer and transform, local | transform byte-identical across volatile fields on recorded responses of several nodes; end-to-end check on a local replica |
+| M2b | Canister on ICP mainnet against public stagenet nodes | deterministic responses across a real subnet's replicas; measured cycles per check |
 | M3 | Orderbook, escrow and state machine | PocketIC integration tests for all transitions, including timeouts |
 | M4 | Confirmation timer and reorg handling | a simulated reorg sends the order back to `Locked` |
 | M5 | Frontend | full stagenet swap end-to-end with Internet Identity |
@@ -287,7 +312,7 @@ Any mainnet use would need an independent audit, a blackholed or DAO-controlled 
 - Q3: How should partial fills work for large offers?
 - Q4: Would ICP's planned confidential-compute (SEV-SNP) subnets allow optional view-key-based verification without revealing data?
 - Q5: Can the canister check inclusion more cheaply than full PoW, e.g. verifying that the block's tx hash list commits to `txid` via the header's Merkle root, so a node must at least forge a header? (Narrows the trust gap, does not close it.)
-- Q6: How are the k nodes chosen and rotated, and who can change the list (controller vs. governance)?
+- Q6: How are the k nodes chosen and rotated, and who can change the list (controller vs. governance)? A survey on 2026-12-02 of the public stagenet nodes listed by Feather and xmr.ditatompel.com found six reachable nodes; one served HTTPS with a publicly valid certificate, two had AAAA records. Three independent HTTPS nodes are not available from public lists today, so k = 3 needs operators who run them.
 
 ## 15. Related work
 
@@ -302,7 +327,7 @@ ProofSwap is not the only project working on non-custodial Monero trading, and i
 | [THORChain](https://thorchain.org) | Liquidity pools; validators hold assets in threshold-signature vaults | Validator vault | XMR ⇄ BTC, ETH, stablecoins, … | Code released, activation pending |
 | [Serai](https://github.com/serai-dex/serai) | Liquidity pools; economically secured threshold multisig | Validator multisig | BTC, ETH, XMR | Mainnet not launched |
 | [DCRDEX](https://github.com/decred/dcrdex) | Order book, atomic swaps | Nobody | XMR ⇄ BTC in progress | XMR wallet merged, swap PR open |
-| **ProofSwap** | Escrow on the ck-token leg only; XMR leg checked via OutProof + t-of-k nodes | **Nobody (paid directly)** | XMR ⇄ ICRC tokens (ckBTC, ckUSDC, …) | Spec stage, stagenet only |
+| **ProofSwap** | Escrow on the ck-token leg only; XMR leg checked via OutProof + t-of-k nodes | **Nobody (paid directly)** | XMR ⇄ ICRC tokens (ckBTC, ckUSDC, …) | Verifier and outcall layer, local replica only |
 
 ### 15.1 What ProofSwap does differently
 
@@ -318,7 +343,7 @@ ProofSwap is not the only project working on non-custodial Monero trading, and i
 - **Per-trade privacy leak.** The OutProof and order record publicly link one txid, the payee address, the amount and both ICP principals (§11). Atomic swaps reveal less.
 - **Trust in RPC nodes.** Validity and inclusion of the XMR payment rest on t-of-k node agreement. The canister checks no ring signatures, key images or PoW (§7, §10). Atomic swaps do not have this assumption.
 - **Trust in ICP.** The escrow is only as safe as the ICP subnet and the canister controller (§10).
-- **It does not exist yet.** Everything here is a specification.
+- **It does not exist yet.** Only the verifier and the outcall layer are built, tested on stagenet data and a local replica. There is no escrow and no deployment.
 
 ### 15.3 Why not just …
 
@@ -330,6 +355,7 @@ ProofSwap is not the only project working on non-custodial Monero trading, and i
 
 ## Changelog
 
+- v0.6 (2026-12-02): §6.2 rewritten after building the outcall layer: canonical observations instead of a tuple, the rule that only mined transactions are accepted (in-pool ⇒ `TxNotMined`), replica consensus and t-of-k agreement (`2t > k`), coinbase and pruned nodes (`pruned_as_hex` only ⇒ `UnsupportedTx`), response size. §8 adds `TxNotMined` and `RpcUnavailable`. §9 lists the crates actually used; monero-rs dropped (not `no_std`). §10 adds the replica-state row. §13 marks M1 done with the R3 limit and splits M2 into M2a (local) and M2b (mainnet). Q6 notes the node survey.
 - v0.5 (2026-11-27): §6.3 corrected against Monero's `check_tx_proof` while porting it: a proof needs at least one valid entry, not all (step 5); only verified entries give derivations (step 6); the amount pad is plain Keccak `H`, not `H_s` (step 6).
 - v0.4 (2026-11-27): added §15 Related work.
 
