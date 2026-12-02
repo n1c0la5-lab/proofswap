@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/proofswap-xmr-verify"]
+members = ["crates/proofswap-xmr-verify", "crates/proofswap-outcall", "canisters/backend"]
 
 [workspace.package]
 edition = "2021"
