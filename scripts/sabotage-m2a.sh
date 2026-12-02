@@ -11,14 +11,18 @@
 # Exit status 0 only if the baseline is green and every probe is red.
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-WORK="$(mktemp -d)"
-trap 'rm -rf "$WORK"' EXIT
+# A fixed path under target/ (ignored by git): the tests find their data via
+# CARGO_MANIFEST_DIR, which is baked into cached test binaries.
+WORK="$ROOT/target/sabotage-work"
+mkdir -p "$WORK"
 export CARGO_TARGET_DIR="$ROOT/target/sabotage"
 export CARGO_TERM_COLOR=never
 
 copy_tree() { # fresh copy of tracked + untracked (not ignored) files
+  # tar -m: files get the current time, so cargo rebuilds the local crates and
+  # never reuses a binary built from an earlier probe's patched source.
   rm -rf "$WORK/tree" && mkdir -p "$WORK/tree"
-  (cd "$ROOT" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) | tar -xf - -C "$WORK/tree"
+  (cd "$ROOT" && git ls-files -co --exclude-standard -z | xargs -0 tar -cf - ) | tar -xmf - -C "$WORK/tree"
 }
 
 patch_file() { # patch_file <file> <old> <new>: exactly one occurrence, or fail
@@ -57,6 +61,9 @@ probe() { # probe <name> <file> <old> <new> [<file> <old> <new> ...] -- <package
   shift
   if run_tests "$@"; then
     report FAIL "$name: tests stayed GREEN"
+  elif grep -qE 'error\[E|could not compile|No such file or directory' "$WORK/log"; then
+    report FAIL "$name: red for the wrong reason (build error or missing file)"
+    tail -20 "$WORK/log"
   else
     local red
     red=$(grep -oE '^test [a-z_:]+ \.\.\. FAILED|^    [a-z_:]+$' "$WORK/log" | sort -u | tr -s ' \n' ' ')
