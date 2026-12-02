@@ -1,0 +1,16 @@
+[package]
+name = "proofswap-outcall"
+version = "0.1.0"
+description = "Monero node outcall layer for ProofSwap: request, transform, t-of-k agreement (no IC dependency)"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish = false
+
+[dependencies]
+proofswap-xmr-verify = { path = "../proofswap-xmr-verify" }
+serde_json = { version = "1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+serde_json = "1"

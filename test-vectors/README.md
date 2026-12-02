@@ -30,6 +30,18 @@ v0.18.5.4 refuses it with "Transaction cannot have non-zero unlock time". The fi
 records that refusal under `not_producible`; R3 is covered by the synthetic tests
 only.
 
+## Node responses
+
+`node-responses-<date>.json` files are written by `scripts/record-node-responses.py`:
+raw `get_transactions` responses (`{"txs_hashes":[txid],"decode_as_json":false}`),
+stored byte for byte, from an own stagenet node and public stagenet nodes. Cases:
+the three payments above, the coinbase tx, an unknown txid, and one transaction
+recorded while it was in the pool and again right after it was mined.
+`crates/proofswap-outcall/tests/recorded.rs` runs the outcall transform,
+the t-of-k agreement and the full check on them.
+
+## Other test data
+
 The crate is additionally tested with Monero's own crypto test vectors
 (`crates/proofswap-xmr-verify/tests/data/`) and with synthetic vectors that the test
 code builds itself. The synthetic ones are circular and are not a substitute for
