@@ -9,7 +9,7 @@ ck-side locks tokens → xmr-side pays XMR → submits OutProof → canister ver
                                          └─ no valid proof before deadline → refund + bond slashed
 ```
 
-> **Status: specification stage; verifier crate in progress.** [`crates/proofswap-xmr-verify`](./crates/proofswap-xmr-verify) has unit tests only (Monero's own crypto test vectors plus synthetic proofs), and is **not yet validated against real stagenet vectors**. There is no canister yet. Everything else below describes the design in [`SPEC.md`](./SPEC.md), not a working system.
+> **Status: specification stage; verifier crate in progress.** [`crates/proofswap-xmr-verify`](./crates/proofswap-xmr-verify) agrees with Monero's own `check_tx_proof` on all 11 stagenet test vectors in [`test-vectors/`](./test-vectors) (three real payments to a primary address, a subaddress and both at once, one coinbase tx, and negative cases). One required negative case, `unlock_time != 0`, could not be generated: `monero-wallet-rpc` v0.18.5.4 refuses such transfers, so rule R3 is covered by synthetic tests only. There is no canister yet. Everything else below describes the design in [`SPEC.md`](./SPEC.md), not a working system.
 >
 > ⚠️ **Research prototype.** Monero stagenet and ICP test tokens only. Not a service. Not audited. Don't put real funds anywhere near it.
 
@@ -40,8 +40,8 @@ Criticism of this, or of anything else in the spec, is welcome: open an issue.
 
 ```
 crates/proofswap-xmr-verify/   # OutProof V2 + output scanning, no_std, builds for wasm32 (in progress)
-scripts/gen-test-vectors.py    # stagenet vector generator via monero-wallet-rpc (written, not run yet)
-test-vectors/                  # stagenet vectors (empty until the generator has run)
+scripts/gen-test-vectors.py    # stagenet vector generator via monero-wallet-rpc
+test-vectors/                  # stagenet vectors with Monero's verdicts
 canisters/backend/             # planned: orderbook, ICRC escrow, outcalls, timers
 site/                          # planned: static showcase / frontend
 ```
