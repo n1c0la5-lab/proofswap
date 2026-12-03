@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ProofSwap: XMR ⇄ ckToken swaps on ICP, checked by a Monero OutProof</title>
+<meta name="description" content="Research prototype. A canister holds only the ck-token leg in escrow and releases it after checking a Monero OutProof against transaction data from several Monero nodes. Monero stagenet and ICP test tokens only.">
+<meta name="color-scheme" content="light dark">
+<meta property="og:type" content="website">
+<meta property="og:title" content="ProofSwap: XMR ⇄ ckToken swaps on ICP">
+<meta property="og:description" content="Research prototype. Escrow only on the ck-token leg; the XMR payment is checked with a Monero OutProof plus t-of-k node agreement. Stagenet and test tokens only, not audited.">
+<meta property="og:url" content="https://n1c0la5-lab.github.io/proofswap/">
+<meta property="og:image" content="https://n1c0la5-lab.github.io/proofswap/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="ProofSwap: XMR to ckToken swaps on ICP. Research prototype, stagenet only.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="ProofSwap: XMR ⇄ ckToken swaps on ICP">
+<meta name="twitter:description" content="Research prototype. Escrow only on the ck-token leg; the XMR payment is checked with a Monero OutProof plus t-of-k node agreement. Stagenet only.">
+<meta name="twitter:image" content="https://n1c0la5-lab.github.io/proofswap/og.png">
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+
+<header class="hero">
+  <p class="warn"><strong>Research prototype</strong> · Monero stagenet and ICP test tokens only · not audited · no real funds</p>
+  <h1>ProofSwap</h1>
+  <p class="lead">Peer-to-peer XMR ⇄ ckToken swaps on the Internet Computer. No bridge, no wrapped Monero, no arbitrator.</p>
+  <p>ICP can't custody Monero, and it doesn't need to. A canister holds only the ck-token leg in escrow and releases it after it has checked a Monero payment proof (<code>get_tx_proof</code>) against transaction data fetched from several Monero nodes.</p>
+  <p class="state"><strong>Where it stands:</strong> the proof verifier and the outcall layer are built and have run on a local replica only. There is no orderbook, no escrow and no deployment yet.</p>
+  <nav class="links" aria-label="Main links">
+    <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md">Read the spec</a>
+    <a href="https://github.com/n1c0la5-lab/proofswap">Source</a>
+    <a href="https://github.com/n1c0la5-lab/proofswap/issues">Issues</a>
+  </nav>
+</header>
+
+<section id="how">
+  <h2>How it works</h2>
+  <figure>
+    <svg class="flow" viewBox="0 0 360 592" role="img" aria-labelledby="flow-title flow-desc">
+      <title id="flow-title">ProofSwap swap flow</title>
+      <desc id="flow-desc">1. The ck-side locks its ck tokens in escrow and the xmr-side locks a bond. 2. The xmr-side pays XMR directly to the payee on Monero. 3. The xmr-side submits the txid and an OutProof to the canister. 4. The canister fetches the transaction from k Monero nodes over HTTPS outcalls and accepts it only if t of k agree; this is the trust assumption. 5. The canister recomputes the txid, checks the OutProof and waits for at least 10 confirmations. 6. Release: ck tokens and bond go to the xmr-side. If no valid proof arrives before the deadline: the ck-side gets its tokens back plus the bond.</desc>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path class="arrowhead" d="M0,0 L10,5 L0,10 z"/>
+        </marker>
+      </defs>
+
+      <rect class="box" x="10" y="8" width="340" height="66" rx="8"/>
+      <text class="tag" x="24" y="26">1 · both sides · on ICP</text>
+      <text x="24" y="46">ck-side locks its ck tokens in escrow,</text>
+      <text x="24" y="64">xmr-side locks a bond (default 5 %)</text>
+      <line class="edge" x1="180" y1="74" x2="180" y2="92" marker-end="url(#arrow)"/>
+
+      <rect class="box" x="10" y="94" width="340" height="66" rx="8"/>
+      <text class="tag" x="24" y="112">2 · xmr-side · on Monero, off ICP</text>
+      <text x="24" y="132">pays XMR straight to the payee's address;</text>
+      <text x="24" y="150">nobody holds the XMR in between</text>
+      <line class="edge" x1="180" y1="160" x2="180" y2="178" marker-end="url(#arrow)"/>
+
+      <rect class="box" x="10" y="180" width="340" height="66" rx="8"/>
+      <text class="tag" x="24" y="198">3 · xmr-side → canister</text>
+      <text x="24" y="218">submits txid + OutProof (get_tx_proof);</text>
+      <text x="24" y="236">the proof message binds it to this order</text>
+      <line class="edge" x1="180" y1="246" x2="180" y2="264" marker-end="url(#arrow)"/>
+
+      <rect class="box trust" x="10" y="266" width="340" height="84" rx="8"/>
+      <text class="tag trust-tag" x="24" y="284">4 · canister → k Monero nodes · TRUST ASSUMPTION</text>
+      <text x="24" y="304">fetches the tx over HTTPS outcalls and</text>
+      <text x="24" y="322">accepts it only if t of k nodes agree</text>
+      <text x="24" y="340">(default 2 of 3) that it is mined</text>
+      <line class="edge" x1="180" y1="350" x2="180" y2="368" marker-end="url(#arrow)"/>
+
+      <rect class="box" x="10" y="370" width="340" height="66" rx="8"/>
+      <text class="tag" x="24" y="388">5 · canister</text>
+      <text x="24" y="408">recomputes the txid from the blob, checks</text>
+      <text x="24" y="426">the OutProof, waits for ≥ 10 confirmations</text>
+
+      <path class="edge" d="M180,436 V452 H92 V474" marker-end="url(#arrow)"/>
+      <path class="edge" d="M180,452 H268 V474" marker-end="url(#arrow)"/>
+
+      <rect class="box ok" x="10" y="476" width="165" height="108" rx="8"/>
+      <text class="tag" x="22" y="494">6 · valid + confirmed</text>
+      <text class="strong" x="22" y="516">Release</text>
+      <text x="22" y="536">ck tokens + bond</text>
+      <text x="22" y="554">go to the xmr-side</text>
+
+      <rect class="box bad" x="185" y="476" width="165" height="108" rx="8"/>
+      <text class="tag" x="197" y="494">deadline passed</text>
+      <text class="strong" x="197" y="516">Refund</text>
+      <text x="197" y="536">ck-side gets its</text>
+      <text x="197" y="554">tokens back plus</text>
+      <text x="197" y="572">the xmr-side's bond</text>
+    </svg>
+    <figcaption>The design from <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md#4-protocol-flow">SPEC §4</a>. Built so far: steps 4 and 5 up to the OutProof check, on a local replica. Escrow, bond, confirmation tracking, release and refund are not built yet.</figcaption>
+  </figure>
+  <p>No new cryptography: the verifier is a port of Monero's own <code>check_tx_proof</code>. The proof message is fixed to <code>proofswap:v1:&lt;canister_id&gt;:&lt;order_id&gt;</code>, so a proof can't be replayed against another order or another deployment.</p>
+</section>
+
+<section id="why">
+  <h2>Why this design</h2>
+  <dl class="compare">
+    <dt><code>ckXMR</code> (wrapped Monero)</dt>
+    <dd>No threshold CLSAG on ICP, and wrapping a privacy asset on a public ledger defeats the point.</dd>
+    <dt>Multisig and an arbitrator (Haveno)</dt>
+    <dd>A human in the loop.</dd>
+    <dt>Bisq XMR auto-confirm</dt>
+    <dd>Closest prior art: BTC leg in 2-of-2 multisig, XMR leg checked with the tx key against an explorer. The check runs in the receiver's own client (opt-in), disputes go to mediation, BTC only.</dd>
+    <dt>Adaptor-signature atomic swaps (xmr-btc-swap)</dt>
+    <dd>Needs Bitcoin script on the other side; ICP threshold signing can't produce adaptor signatures.</dd>
+    <dt class="us">ProofSwap</dt>
+    <dd class="us">Same idea as auto-confirm, enforced by a contract: escrow only on the side ICP can control, check the other side in the canister, release without anyone's cooperation. Meant for any ICRC token, stablecoins included.</dd>
+  </dl>
+  <p>The honest comparison, including what ProofSwap does worse (liquidity, a public per-trade link, trust in RPC nodes and in ICP), is in <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md#15-related-work">SPEC §15</a>.</p>
+</section>
+
+<section id="weak-spot" class="weak">
+  <h2>Known weak spot</h2>
+  <p>The OutProof proves <em>what a transaction pays</em>. It does <strong>not</strong> prove that the transaction is valid or mined. The canister does not check ring signatures, key images or proof of work, so inclusion and confirmations rest on agreement among t of k Monero nodes.</p>
+  <p><strong>A colluding node majority could get a forged payment accepted.</strong> Node independence is hard to verify: several public nodes can belong to one operator.</p>
+  <p>This is open. See the threat model in <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md#10-security-model">SPEC §10</a> and the open questions Q1, Q5 and Q6 in <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md#14-open-questions">SPEC §14</a>. Ideas for narrowing it are welcome.</p>
+</section>
+
+<section id="status">
+  <h2>Status</h2>
+  <ul class="milestones">
+    <li><span class="mark done" aria-hidden="true">✓</span><div><strong>M1 · verifier crate</strong> (done 2026-12-02). <code>proofswap-xmr-verify</code> agrees with Monero's own <code>check_tx_proof</code> on all 11 stagenet test vectors, negative cases included. One limit: no stagenet vector for rule R3 (<code>unlock_time ≠ 0</code>), because <code>monero-wallet-rpc</code> v0.18.5.4 refuses to create one; R3 is covered by synthetic tests only.</div></li>
+    <li><span class="mark done" aria-hidden="true">✓</span><div><strong>M2a · outcall layer, local.</strong> Fetches a transaction from k nodes, reduces each answer with a transform, requires t-of-k agreement, recomputes the txid and runs the verifier. Run on a local replica only, never on the IC mainnet.</div></li>
+    <li><span class="mark open" aria-hidden="true">○</span><div><strong>M2b · canister on ICP mainnet against public stagenet nodes</strong> (open). A survey of public stagenet nodes on 2026-12-02 found six reachable, one with a publicly valid HTTPS certificate. Three independent HTTPS nodes aren't available from public lists today (Q6).</div></li>
+    <li><span class="mark open" aria-hidden="true">○</span><div><strong>M3–M6</strong> (open): orderbook and escrow, confirmation timer and reorg handling, frontend, security review.</div></li>
+  </ul>
+  <p class="small">Milestones as defined in <a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md#13-milestones">SPEC §13</a>.</p>
+</section>
+
+<section id="links">
+  <h2>Read, check, criticise</h2>
+  <ul class="linklist">
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/blob/main/SPEC.md">SPEC.md</a>: protocol, verification algorithm, state machine, threat model, open questions</li>
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/tree/main/crates/proofswap-xmr-verify">proofswap-xmr-verify</a>: OutProof V2 verifier, <code>no_std</code>, builds for wasm32</li>
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/tree/main/crates/proofswap-outcall">proofswap-outcall</a>: request, transform, t-of-k agreement</li>
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/tree/main/canisters/backend">canisters/backend</a>: canister skeleton, outcalls only</li>
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/tree/main/test-vectors">test-vectors</a>: stagenet vectors with Monero's own verdicts, recorded node responses</li>
+    <li><a href="https://github.com/n1c0la5-lab/proofswap/issues">Issues</a>: criticism of the design or the spec is welcome</li>
+  </ul>
+</section>
+
+</main>
+<footer>
+  <p>MIT licensed (<a href="https://github.com/n1c0la5-lab/proofswap/blob/main/LICENSE">LICENSE</a>); the verifier crate also carries Monero's BSD-3-Clause license. Research prototype: stagenet and test tokens only, not audited, not a service. No cookies, no analytics, no external resources on this page.</p>
+</footer>
+</body>
+</html>
