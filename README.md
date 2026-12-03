@@ -50,7 +50,7 @@ scripts/survey-stagenet-nodes.py  # HTTPS / IPv6 / pruning survey of public stag
 scripts/e2e-local.sh           # end-to-end run on a local icp network
 scripts/sabotage-m2a.sh        # re-introduces defects; the tests must turn red
 test-vectors/                  # stagenet vectors with Monero's verdicts, recorded node responses
-site/                          # planned: static showcase / frontend
+site/                          # overview page (GitHub Pages), deployed on push to main
 ```
 
 Build and test (Rust 1.85+ for the crates, 1.88+ for the canister):
